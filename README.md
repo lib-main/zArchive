@@ -1,4 +1,3 @@
-English | [简体中文](README.zh-CN.md)
 
 # zArchive
 
@@ -26,8 +25,6 @@ Format support sits under three separate interfaces, and a format can implement 
 ```
 
 ---
-
-
 
 ## Design principles
 
@@ -353,3 +350,11 @@ Support for ZIP, gzip, tar, CAB, RAR, LZH, UUE, Rez, and ArchiveZ is zArchive co
 ## No warranty
 
 The third-party components are provided under their own terms, without warranty from their authors. zArchive does not change those terms.
+
+---
+
+## Feedback and bug reports
+
+Send feedback and bug reports to the [zArchive repository](https://github.com/lib-main/zArchive) or wirte to the [author](mailto:leonzh.work@outlook.com).
+
+Open an [issue](https://github.com/lib-main/zArchive/issues) for a bug. Name the platform, the archive format, and what you expected. Questions and suggestions go to the same place.
