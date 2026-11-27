@@ -3,6 +3,15 @@
 
 **Read, create, and edit archives across zip, 7z, tar, gzip, and the other formats below.**
 
+## Why zArchive?
+
+- **Many formats, one library.** Read, create, and edit zip, 7z, tar, gzip, bzip2, cab, rar, lzh, uue, rez, and ArchiveZ. Writing through another creator is how one format becomes another.
+- **Independent binaries.** zArchive has independent binaries and does not rely on other external software or binaries. The Python and Rust packages are the same: each one carries those binaries and does not call out to another program.
+- **Only what a format really supports.** Reader, creator, and editor are separate. Traits say which of those apply, and whether the archive is a tree or can encrypt.
+- **A volume, not only a file.** Mount the archive, open nested archives along a path, and stage adds, renames, and deletes that commit together or roll back.
+- **Codecs stay honest.** Decompress and decrypt are chosen separately. If compression would grow a member, it is stored instead.
+- **Python and Rust use that same library.** Each package carries the native binaries, including hardware accelerations, and is free to use in commercial applications without modification.
+
 Format support sits under three separate interfaces, and a format can implement any subset of them. `CArchiveFileSystem` mounts an archive as a volume on top of those interfaces.
 
 ```text
@@ -33,6 +42,7 @@ Format support sits under three separate interfaces, and a format can implement 
 3. **Separable concerns.** Decode and decrypt are independent; codecs are per-member.
 4. **Reversible edits.** A staged batch commits together or rolls back.
 5. **Correctness over ratio.** Never store a larger compressed member than the original.
+6. **Independent binaries.** The library's own binaries do the work. They do not rely on other external software or binaries.
 
 ---
 
@@ -201,7 +211,7 @@ Extraction and "save as" are tasks, not only blocking calls.
 
 ## Python package
 
-[zarchive-py](https://pypi.org/project/zarchive-py/) is the Python package for this library. It reads, extracts, checks, and creates zip, 7z, tar, gzip, bzip2, cab, rar, and the other formats above, and it uses the same native library, including its hardware accelerations. The installed wheel carries that library for the platform it was built on. Import it as `zarchive_py`. Python 3.8 or newer is required.
+[zarchive-py](https://pypi.org/project/zarchive-py/) is the Python package for this library. It reads, extracts, checks, and creates zip, 7z, tar, gzip, bzip2, cab, rar, and the other formats above, and it uses the same native library, including its hardware accelerations. The installed wheel carries that library for the platform it was built on. The package has independent binaries and does not rely on other external software or binaries. Import it as `zarchive_py`. Python 3.8 or newer is required.
 
 ```bash
 pip install zarchive-py
@@ -237,7 +247,7 @@ Filesystem mounts, staged edit, per-member codecs, and cross-format `SaveAs` sta
 
 ## Rust package
 
-[zarchive-rust](https://crates.io/crates/zarchive-rust) is the Rust package for this library. It reads, extracts, checks, and creates zip, 7z, tar, gzip, bzip2, cab, rar, and the other formats above, and it uses the same native library, including its hardware accelerations. A program links that library for Windows, Linux, or Android when it is built. Import it as `zarchive_rust`. Rust 1.70 or newer is required.
+[zarchive-rust](https://crates.io/crates/zarchive-rust) is the Rust package for this library. It reads, extracts, checks, and creates zip, 7z, tar, gzip, bzip2, cab, rar, and the other formats above, and it uses the same native library, including its hardware accelerations. A program links that library for Windows, Linux, or Android when it is built. The package has independent binaries and does not rely on other external software or binaries. Import it as `zarchive_rust`. Rust 1.70 or newer is required.
 
 ```bash
 cargo add zarchive-rust
@@ -353,7 +363,7 @@ The third-party components are provided under their own terms, without warranty 
 
 ---
 
-## Feedback and bug reports
+# Feedback and bug reports
 
 Send feedback and bug reports to the [zArchive repository](https://github.com/lib-main/zArchive) or wirte to the [author](mailto:leonzh.work@outlook.com).
 
