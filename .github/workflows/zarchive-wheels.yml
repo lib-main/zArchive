@@ -1,0 +1,332 @@
+name: zarchive-py wheels
+
+# PyPI trusted publisher: this repo, workflow file zarchive-wheels.yml, environment pypi.
+# Push builds the wheels. Publish uploads the .whl files already attached to a GitHub release.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload release wheels to PyPI
+        type: boolean
+        default: false
+      tag:
+        description: Release tag that holds the wheels. Empty uses the latest release.
+        type: string
+        required: false
+  push:
+    paths:
+      - "zArchive/**"
+      - "UEnv/**"
+      - "build/Python/zArchive/**"
+      - "build/cmake/zArchive/**"
+      - "build/cmake/include/**"
+      - ".github/workflows/zarchive-wheels.yml"
+
+jobs:
+  unix-wheels:
+    if: github.event_name != 'release' && (github.event_name != 'workflow_dispatch' || inputs.publish == false)
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            many: manylinux_2_35
+          - name: macos-x86_64
+            os: macos-13
+            many: ""
+          - name: macos-arm64
+            os: macos-14
+            many: ""
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packaging tools
+        run: python -m pip install --upgrade pip setuptools wheel twine
+
+      - name: Build native zArchive
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+        run: |
+          chmod +x build/Python/zArchive/build_native.sh
+          chmod +x build/Python/zArchive/build_package.sh
+          build/Python/zArchive/build_native.sh
+
+      - name: Build platform wheel
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+          ZARCHIVE_MANYLINUX: ${{ matrix.many }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cd build/Python/zArchive
+          python build_wheels.py --no-sdist
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            python -m pip install auditwheel || true
+            if command -v auditwheel >/dev/null 2>&1; then
+              for whl in dist/*.whl; do
+                auditwheel show "$whl" || true
+              done
+            fi
+          fi
+
+      - name: Test wheel
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+        run: |
+          cd build/Python/zArchive
+          python -m pip install --force-reinstall dist/*.whl
+          python test_smoke.py
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: zarchive-py-${{ matrix.name }}
+          path: build/Python/zArchive/dist/*.whl
+          if-no-files-found: error
+
+  android-wheels:
+    if: github.event_name != 'release' && (github.event_name != 'workflow_dispatch' || inputs.publish == false)
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: android-arm64-v8a
+            abi: arm64-v8a
+            tag: android_21_arm64_v8a
+            bin: bin/android_arm64_v8a
+          - name: android-armeabi-v7a
+            abi: armeabi-v7a
+            tag: android_21_armeabi_v7a
+            bin: bin/android_armeabi_v7a
+          - name: android-x86_64
+            abi: x86_64
+            tag: android_21_x86_64
+            bin: bin/android_x86_64
+          - name: android-x86
+            abi: x86
+            tag: android_21_x86
+            bin: bin/android_x86
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packaging tools
+        run: python -m pip install --upgrade pip setuptools wheel
+
+      - name: Cache Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/android-ndk-r27c
+          key: android-ndk-r27c-linux
+
+      - name: Install Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          version=r27c
+          archive="$RUNNER_TEMP/android-ndk-${version}-linux.zip"
+          curl -fsSL -o "$archive" "https://dl.google.com/android/repository/android-ndk-${version}-linux.zip"
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          rm -f "$archive"
+
+      - name: Build native zArchive
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+          ANDROID_NDK_ROOT: ${{ runner.temp }}/android-ndk-r27c
+          ZARCHIVE_ANDROID_ABI: ${{ matrix.abi }}
+        run: |
+          chmod +x build/Python/zArchive/build_native_android.sh
+          build/Python/zArchive/build_native_android.sh
+
+      - name: Build platform wheel
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+        run: |
+          cd build/Python/zArchive
+          python build_wheels.py --no-sdist \
+            --plat "${{ matrix.tag }}" \
+            --native-dir "${{ github.workspace }}/${{ matrix.bin }}"
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: zarchive-py-${{ matrix.name }}
+          path: build/Python/zArchive/dist/*.whl
+          if-no-files-found: error
+
+  ios-wheels:
+    if: github.event_name != 'release' && (github.event_name != 'workflow_dispatch' || inputs.publish == false)
+    name: ${{ matrix.name }}
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ios-arm64-iphoneos
+            sdk: iphoneos
+            arch: arm64
+            tag: ios_13_0_arm64_iphoneos
+            bin: bin/ios_arm64_iphoneos
+          - name: ios-arm64-iphonesimulator
+            sdk: iphonesimulator
+            arch: arm64
+            tag: ios_13_0_arm64_iphonesimulator
+            bin: bin/ios_arm64_iphonesimulator
+          - name: ios-x86_64-iphonesimulator
+            sdk: iphonesimulator
+            arch: x86_64
+            tag: ios_13_0_x86_64_iphonesimulator
+            bin: bin/ios_x86_64_iphonesimulator
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install packaging tools
+        run: python -m pip install --upgrade pip setuptools wheel
+
+      - name: Build native zArchive
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+          ZARCHIVE_IOS_SDK: ${{ matrix.sdk }}
+          ZARCHIVE_IOS_ARCH: ${{ matrix.arch }}
+        run: |
+          chmod +x build/Python/zArchive/build_native_ios.sh
+          build/Python/zArchive/build_native_ios.sh
+
+      - name: Build platform wheel
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+        run: |
+          cd build/Python/zArchive
+          python build_wheels.py --no-sdist \
+            --plat "${{ matrix.tag }}" \
+            --native-dir "${{ github.workspace }}/${{ matrix.bin }}"
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: zarchive-py-${{ matrix.name }}
+          path: build/Python/zArchive/dist/*.whl
+          if-no-files-found: error
+
+  windows-wheel:
+    if: github.event_name != 'release' && (github.event_name != 'workflow_dispatch' || inputs.publish == false)
+    name: windows-amd64
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Package Windows wheel if native DLL is present
+        shell: pwsh
+        env:
+          WORKSPACE_PATH: ${{ github.workspace }}/..
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          $dll = @(
+            Join-Path $env:GITHUB_WORKSPACE "bin\x64\zArchive.dll"
+            Join-Path $env:GITHUB_WORKSPACE "bin\x64\zArchived.dll"
+          ) | Where-Object { Test-Path $_ }
+          if (-not $dll) {
+            Write-Host "No Windows native DLL on this runner; skip wheel. Build it locally with build/Python/zArchive/build_native.ps1."
+            exit 0
+          }
+          Set-Location (Join-Path $env:GITHUB_WORKSPACE "build\Python\zArchive")
+          python build_wheels.py --no-sdist
+
+      - name: Upload Windows wheel
+        if: hashFiles('build/Python/zArchive/dist/*.whl') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: zarchive-py-windows-amd64
+          path: build/Python/zArchive/dist/*.whl
+
+  gather:
+    name: gather-wheels
+    needs: [unix-wheels, android-wheels, ios-wheels, windows-wheel]
+    if: always() && github.event_name != 'release' && (github.event_name != 'workflow_dispatch' || inputs.publish == false)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: wheels
+          pattern: zarchive-py-*
+          merge-multiple: true
+
+      - name: List wheels
+        run: find wheels -type f -name '*.whl' -print
+
+      - name: Upload combined wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: zarchive-py-all-wheels
+          path: wheels/**/*.whl
+          if-no-files-found: warn
+
+  publish:
+    name: publish-pypi
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-22.04
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download wheels from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [[ -n "${RELEASE_TAG}" ]]; then
+            gh release download "${RELEASE_TAG}" --pattern "*.whl" --dir dist --clobber
+          else
+            gh release download --pattern "*.whl" --dir dist --clobber
+          fi
+          ls -l dist
+
+      - name: Publish wheels to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
