@@ -5,12 +5,12 @@
 
 ## Why zArchive?
 
-- **Many formats, one library.** Read, create, and edit zip, 7z, tar, gzip, bzip2, cab, rar, lzh, uue, rez, and ArchiveZ. Writing through another creator is how one format becomes another.
-- **Independent binaries.** zArchive has independent binaries and does not rely on other external software or binaries. The Python and Rust packages are the same: each one carries those binaries and does not call out to another program.
+- **Many formats, one library.** Read, create, and edit zip, 7z, tar, gzip, bzip2, xz, zstd, cab, rar, lzh, uue, rez, and ArchiveZ. Writing through another creator is how one format becomes another.
+- **Independent binaries.** zArchive has independent binaries and does not rely on other external software or binaries. The Python, Rust, and C# packages are the same: each one carries those binaries and does not call out to another program.
 - **Only what a format really supports.** Reader, creator, and editor are separate. Traits say which of those apply, and whether the archive is a tree or can encrypt.
 - **A volume, not only a file.** Mount the archive, open nested archives along a path, and stage adds, renames, and deletes that commit together or roll back.
 - **Codecs stay honest.** Decompress and decrypt are chosen separately. If compression would grow a member, it is stored instead.
-- **Python and Rust use that same library.** Each package carries the native binaries, including hardware accelerations, and is free to use in commercial applications without modification.
+- **Python, Rust, and C# use that same library.** Each package carries the native binaries, including hardware accelerations, and is free to use in commercial applications without modification.
 
 Format support sits under three separate interfaces, and a format can implement any subset of them. `CArchiveFileSystem` mounts an archive as a volume on top of those interfaces.
 
@@ -27,10 +27,10 @@ Format support sits under three separate interfaces, and a format can implement 
                 │ open · read│  │ create     │  │ staged edit│
                 └────────────┘  └────────────┘  └────────────┘
                           ▲          ▲          ▲
-                ┌─────────┴──────────┴──────────┴─────────┐
-                │ zip · gzip · bzip2 · tar · 7z · cab      │
-                │ rar · lzh · uue · rez · ArchiveZ         │
-                └──────────────────────────────────────────┘
+                ┌─────────┴──────────┴──────────┴─────────────┐
+                │ zip · gzip · bzip2 · xz · zstd · tar        │
+                │ 7z · cab · rar · lzh · uue · rez · ArchiveZ │
+                └─────────────────────────────────────────────┘
 ```
 
 ---
@@ -86,6 +86,8 @@ Traits on each format declare what it actually is:
 | -------- | ------------- | ---------- |
 | gzip     | —             | —          |
 | bzip2    | —             | —          |
+| xz       | —             | —          |
+| zstd     | —             | —          |
 | UUE      | —             | —          |
 | ZIP      | ✓             | ✓          |
 | 7z       | ✓             | ✓          |
@@ -97,7 +99,7 @@ Traits on each format declare what it actually is:
 | ArchiveZ | ✓             | ✓          |
 
 
-gzip, bzip2, and UUE are single-payload streams. The rest are trees.
+A row with no interior tree is a single-payload stream. The rest are trees.
 
 ---
 
@@ -170,6 +172,8 @@ On create, each `IArchiveSaveItem` names its **own** compress and encrypt algori
 
 **Honest storage:** `ACO_SIZECHECK` (on by default) compares the compressed size with the original and, when compression grows the member, rewrites it as **stored**. The ZIP writer cites BZ2 and LZMA on SWF as the case this is for.
 
+A ZIP member stays **Stored** until the caller names Deflate, BZ2, or LZMA, and it can take a compress level. A member password is ZipCrypto. That member can also carry a comment, an extra field, a Unix mtime, and a Unix mode; reading it back reports those and the CRC. The archive comment is its own field. A tar member stores the Unix mtime and mode. Python `writestr` and Rust `write_bytes_ex` pass these options; `set_comment` sets the archive comment.
+
 ### Solid archives and passwords
 
 - `ARCATTR_SOLID` and `IsSolid()` describe solid archives, where members share one compressed stream.
@@ -209,9 +213,23 @@ Extraction and "save as" are tasks, not only blocking calls.
 
 
 
-## Python package
+## Integration with other languages
 
-[zarchive-py](https://pypi.org/project/zarchive-py/) is the Python package for this library. It reads, extracts, checks, and creates zip, 7z, tar, gzip, bzip2, cab, rar, and the other formats above, and it uses the same native library, including its hardware accelerations. The installed wheel carries that library for the platform it was built on. The package has independent binaries and does not rely on other external software or binaries. Import it as `zarchive_py`. Python 3.8 or newer is required.
+Python, Rust, and C# use this library to read, extract, check, and create the formats above, including its hardware accelerations. `ArchiveReader` opens an existing archive. `ArchiveWriter` creates one. Each package covers:
+
+- identify
+- list
+- read
+- verify
+- extract
+- create
+- create self-extract package on Windows
+
+Filesystem mounts, staged edit, per-member codecs, and cross-format `SaveAs` stay on the C++ interfaces.
+
+### Python package
+
+[zarchive-py](https://pypi.org/project/zarchive-py/) is the Python package. The installed wheel carries the native library for the platform it was built on. Import it as `zarchive_py`. Python 3.8 or newer is required. `Archive` is the format-specific wrapper (`ZipArchive`, `SevenZArchive`, and the other classes in `zarchive_py`).
 
 ```bash
 pip install zarchive-py
@@ -227,27 +245,13 @@ with zarchive_py.ArchiveReader("backup.zip") as arc:
 zarchive_py.create_archive("out.zip", entries=[("notes.txt", b"hello")])
 ```
 
-The package is free to use, including in commercial applications, without modification. Modification and other commercial cooperation are available by agreement with the author. The license is [zarchive-py-LICENSE](https://github.com/lib-main/zArchive/blob/main/zarchive-py-LICENSE.md). zlib, bzip2, the LZMA SDK, and pklib stay under their own licenses, listed below.
+The package is free to use, including in commercial applications, without modification. Modification and other commercial cooperation are available by agreement with the author. The license is [zarchive-py-LICENSE](https://github.com/lib-main/zArchive/blob/main/zarchive-py-LICENSE.md). Third-party libraries stay under their own licenses, listed below.
 
-`ArchiveReader` opens an existing archive. `ArchiveWriter` creates one. `Archive` is the format-specific wrapper (`ZipArchive`, `SevenZArchive`, and the other classes in `zarchive_py`). The package covers:
+### Rust package
 
-- identify
-- list
-- read
-- verify
-- extract
-- create
-- create self-extract package on Windows
-
-Filesystem mounts, staged edit, per-member codecs, and cross-format `SaveAs` stay on the C++ interfaces.
-
----
+[zarchive-rust](https://crates.io/crates/zarchive-rust) is the Rust package. A program links the native library for Windows, Linux, or Android when it is built. Import it as `zarchive_rust`. Rust 1.70 or newer is required.
 
 
-
-## Rust package
-
-[zarchive-rust](https://crates.io/crates/zarchive-rust) is the Rust package for this library. It reads, extracts, checks, and creates zip, 7z, tar, gzip, bzip2, cab, rar, and the other formats above, and it uses the same native library, including its hardware accelerations. A program links that library for Windows, Linux, or Android when it is built. The package has independent binaries and does not rely on other external software or binaries. Import it as `zarchive_rust`. Rust 1.70 or newer is required.
 
 ```bash
 cargo add zarchive-rust
@@ -263,19 +267,101 @@ let text = archive.read("notes.txt")?;
 zarchive_rust::create_archive("out.zip", &[("notes.txt", b"hello")], &[], None)?;
 ```
 
-The package is free to use, including in commercial applications, without modification. Modification and other commercial cooperation are available by agreement with the author. The license is [zarchive-rust-LICENSE](https://github.com/lib-main/zArchive/blob/main/zarchive-rust-LICENSE.md). zlib, bzip2, the LZMA SDK, and pklib stay under their own licenses, listed below.
+The package is free to use, including in commercial applications, without modification. Modification and other commercial cooperation are available by agreement with the author. The license is [zarchive-rust-LICENSE](https://github.com/lib-main/zArchive/blob/main/zarchive-rust-LICENSE.md). Third-party libraries stay under their own licenses, listed below.
 
-`ArchiveReader` opens an existing archive. `ArchiveWriter` creates one. The package covers:
+### C# package
 
-- identify
-- list
-- read
-- verify
-- extract
-- create
-- create self-extract package on Windows
+[zarchive-csharp](https://www.nuget.org/packages/zarchive-csharp) is the C# package. This release is `0.0.1b2` (`0.0.1-beta.2` on NuGet). Import the namespace `ZArchive`. .NET Standard 2.1 is required, which means .NET Core 3.0, .NET 5, or newer.
 
-Filesystem mounts, staged edit, per-member codecs, and cross-format `SaveAs` stay on the C++ interfaces.
+The nupkg carries `zarchive-csharp.dll` and the native library for each runtime below. The first call loads that library. `ZArchiveLibrary.LibraryFile` reports the path that was loaded. `AddSearchDirectory` adds another folder to the search.
+
+| Runtime | Native library |
+| --- | --- |
+| `win-x64` | `zArchive.dll` |
+| `linux-x64` | `libzArchive.so` |
+| `osx-x64`, `osx-arm64` | `libzArchive.dylib` |
+| `android-arm64`, `android-arm`, `android-x64`, `android-x86` | `libzArchive.so` |
+| `ios-arm64`, `iossimulator-arm64`, `iossimulator-x64` | `libzArchive.so` |
+
+```bash
+dotnet add package zarchive-csharp
+```
+
+`ArchiveReader` opens an existing archive. `ArchiveWriter` creates one. Pass a format id, or omit it and let the output extension select the format. The ids are the `ZArchiveLibrary` constants: `ArchiveZip` (`zip`), `Archive7z` (`7z`), `ArchiveTar` (`tar`), `ArchiveGz` (`gz`), `ArchiveBz` (`bz`), `ArchiveRar` (`rar`), `ArchiveCab` (`cab`), `ArchiveLzh` (`lzh`), `ArchiveZa` (`za`), `ArchiveUue` (`uue`), `ArchiveRez` (`rez`), `ArchiveXz` (`xz`), and `ArchiveZstd` (`zst`). Failures throw `ZArchiveException`.
+
+```csharp
+using System.Collections.Generic;
+using ZArchive;
+
+using (ArchiveWriter writer = ArchiveWriter.Create("out.zip", ZArchiveLibrary.ArchiveZip))
+{
+    writer.WriteFolder("docs");
+    writer.WriteText("docs/readme.txt", "hello");
+    writer.WriteBytes("empty.txt", new byte[0]);
+    writer.WriteFile("on-disk.txt", "on-disk.txt");
+    writer.Finish();
+}
+
+using (ArchiveReader archive = ArchiveReader.Open("out.zip"))
+{
+    foreach (string name in archive.NameList())
+        System.Console.WriteLine(name);
+
+    string text = archive.ReadText("docs/readme.txt");
+    byte[] bytes = archive.Read("on-disk.txt");
+    VerifyResult verify = archive.Verify();
+    archive.ExtractFile("on-disk.txt", "extracted");
+    archive.ExtractFolder("docs", "extracted");
+    archive.ExtractAll("extracted-all");
+}
+
+bool isArchive = ZArchiveLibrary.Identify("out.zip");
+```
+
+`CreateArchive` writes memory entries and disk files in one call. The file list is pairs of disk path and archive name. `Extract` opens an archive, extracts it, and closes it. `CreateEmpty` writes an empty archive of the given type. `WriteMinimal7z` writes a one-member 7z.
+
+```csharp
+using System.Collections.Generic;
+using System.Text;
+using ZArchive;
+
+var entries = new List<KeyValuePair<string, byte[]>>
+{
+    new KeyValuePair<string, byte[]>("notes.txt", Encoding.UTF8.GetBytes("hello"))
+};
+var files = new List<KeyValuePair<string, string>>
+{
+    new KeyValuePair<string, string>("on-disk.txt", "on-disk.txt")
+};
+ZArchiveLibrary.CreateArchive("out.7z", entries, files, ZArchiveLibrary.Archive7z);
+
+long extracted = ZArchiveLibrary.Extract("out.7z", "extracted");
+ZArchiveLibrary.CreateEmpty("empty.rar", ZArchiveLibrary.ArchiveRar);
+```
+
+`ArchiveReader` lists, reads, checks, and extracts:
+
+- `NameList` and `InfoList` list members. `ArchiveInfo` carries the member name, whether it is a folder, and the file size.
+- `FileCount`, `FolderCount`, `Filename`, and `IsSolid` describe the open archive. `Path` is the archive file.
+- `Contains`, `ContainsFile`, and `ContainsFolder` test a member path. `GetInfo` returns one member.
+- `Read` returns the member bytes. `ReadText` decodes those bytes as UTF-8.
+- `Tree` builds an `ArchiveNode` from the member list. `Find` walks a member path. `ListDir` lists one folder. `Walk` visits every folder and returns each folder's child names in an `ArchiveWalk`.
+- `Verify` checks every member and returns a `VerifyResult` (`Ok`, `Good`, `Bad`). `VerifyFile` checks one member.
+- `ExtractAll`, `ExtractFile`, `ExtractFolder`, and `ExtractItem` write members to a disk folder and return how many items were written. The extract option `ZArchiveLibrary.ArcExtractTimestamp` keeps timestamps and is the default (`ArcExtractDefault`). `ArcExtractNone` skips timestamps. Each of those calls stores its destination with `SetExtractPath`. `ExtractPath` reads that folder back.
+
+`ArchiveWriter` builds a new archive:
+
+- `WriteText` and `WriteBytes` add a member from memory. `WriteText` encodes the string as UTF-8.
+- `WriteFile` copies a disk file under an archive name. `WriteFolder` adds an empty folder.
+- `Finish` writes the archive and returns the count that format's creator reports. For zip that count is the number of directory items written. `Dispose` calls `Finish` when `Finish` has not already run.
+
+`FormatInfos` lists the formats the native library registered. Each `FormatInfo` has a display name, an archive type id, extensions, and `Creatable`. `FormatCount` is the length of that list. `FormatFromPath` asks the native library which type a path is, then falls back to the extension. `ExtensionArchiveType` uses only the extension. Recognized extensions include `zip`, `jar`, `pak`, `pk3`, `pk4`, `7z`, `tar`, `gz`, `tgz`, `bz`, `bz2`, `rar`, `cab`, `lzh`, `ice`, `za`, `uue`, `rez`, `xz`, `txz`, `zst`, and `tzst`. `Identify` reports whether a file is an archive this library can open.
+
+`LibraryName`, `LibraryDescription`, and `LibraryVersion` read the native library's own identity. `Version` is the package version string `0.0.1b2`. `Deinitialize` and `DeinitializeAll` tear down native globals. Call `DeinitializeAll` when the process is finished with the library.
+
+On Windows, a self-extract trailer can be attached to an executable or DLL. `SelfExtractSupported` reports whether this build of the native library can do that. `SelfExtractAppend` stores a payload and returns the size written into the trailer. `SelfExtractCheck` detects a trailer. `SelfExtractRead` returns the payload bytes. `SelfExtractRemove` strips the trailer and restores the original file.
+
+The package is free to use, including in commercial applications, without modification. Modification and other commercial cooperation are available by agreement with the author. The license is [zarchive-csharp-LICENSE](https://github.com/lib-main/zArchive/blob/main/zarchive-csharp-LICENSE.md). Third-party libraries stay under their own licenses, listed below.
 
 ---
 
@@ -301,7 +387,8 @@ The other zLibs libraries linked or compiled into the same binary (including zCo
 | ---------------- | ------------------------ | ------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
 | zlib             | 1.2.3 (18 July 2005)     | Copyright (C) 1995–2005 Jean-loup Gailly and Mark Adler | zlib License                               | Deflate and gzip                                            |
 | bzip2 / libbzip2 | 1.0.3 (15 February 2005) | Copyright (C) 1996–2005 Julian R Seward                 | bzip2 License                              | bzip2                                                       |
-| LZMA SDK         | 26.03                    | Igor Pavlov. Public domain                              | Public domain                              | LZMA (`Alloc.c`, `LzFind.c`, `LzmaDec.c`, `LzmaEnc.c` only) |
+| LZMA SDK         | 26.03                    | Igor Pavlov. Public domain                              | Public domain                              | LZMA and xz                                             |
+| zstd             | 1.5.5                    | Copyright (c) Meta Platforms, Inc. and affiliates       | BSD or GPLv2                               | zstd                                                    |
 | pklib            | 2003                     | Copyright (c) Ladislav Zezula 2003                      | No license text is included with this copy | PKWARE implode / explode                                    |
 
 
@@ -339,13 +426,25 @@ Julian Seward. This program is based on the work of Mike Burrows and David Wheel
 
 LZMA SDK 26.03 is written and placed in the public domain by Igor Pavlov.
 
-The native build compiles only `Alloc.c`, `LzFind.c`, `LzmaDec.c`, and `LzmaEnc.c`. Those files are marked public domain. zArchive does not compile the rest of the 7-Zip sources.
+The native build compiles `Alloc.c`, `LzFind.c`, `LzmaDec.c`, and `LzmaEnc.c` for LZMA, and `7zCrc.c`, `XzCrc64.c`, `Xz.c`, `XzDec.c`, `XzEnc.c`, `Lzma2Dec.c`, `Lzma2Enc.c`, `Delta.c`, `Sha256.c`, `Sha256Opt.c`, `Bra.c`, and `Bra86.c` for xz. Those files are marked public domain. zArchive does not compile the rest of the 7-Zip sources.
 
 Anyone is free to copy, modify, publish, use, compile, sell, or distribute the original LZMA SDK code, in source or binary form, for any purpose, commercial or non-commercial, and by any means.
 
-Some other code in the upstream LZMA SDK is based on public-domain work by Dmitry Shkarin (PPMd var.H, 2001) and Wei Dai (SHA-256, Crypto++). Those parts are not in the four files compiled here.
+`Sha256.c` is based on public-domain SHA-256 by Wei Dai. Other upstream code based on Dmitry Shkarin's PPMd var.H (2001) is not compiled here.
 
 [https://www.7-zip.org/sdk.html](https://www.7-zip.org/sdk.html)
+
+## zstd
+
+zstd 1.5.5. Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+The sources are dual-licensed. This build uses the BSD license in `extlib/zstd/LICENSE`. GPLv2 is the other choice, in `extlib/zstd/COPYING`.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that:
+
+1. Redistributions of source code retain the copyright notice, the conditions, and the disclaimer.
+2. Redistributions in binary form reproduce the copyright notice, the conditions, and the disclaimer in the documentation or other materials provided with the distribution.
+3. The names Facebook, Meta, and the contributors are not used to endorse or promote products derived from this software without specific prior written permission.
 
 ## pklib
 
@@ -355,7 +454,7 @@ The source files contain a legacy copyright string referencing PKWARE Inc. and U
 
 ## Formats that are not separate libraries
 
-Support for ZIP, gzip, tar, CAB, RAR, LZH, UUE, Rez, and ArchiveZ is zArchive code. The library does not include UnRAR, libmspack, Info-ZIP, or the 7-Zip application. Names of those formats refer to the file formats zArchive reads and writes.
+Support for these formats is zArchive code. The library does not include UnRAR, libmspack, Info-ZIP, or the 7-Zip application. A format name here means the file format zArchive reads and writes.
 
 ## No warranty
 
